@@ -2461,13 +2461,23 @@ select.cs-native{display:none!important;}
 
         <!-- Só RESERVA -->
         <div id="objReservaWrap">
-          <div class="obj-grid">
-            <div class="fg"><label>Cobrir quantos meses de gastos?</label>
-              <select id="objMesesRes" onchange="objPreview()">
-                <option value="3">3 meses</option><option value="6" selected>6 meses</option><option value="9">9 meses</option><option value="12">12 meses</option>
-              </select>
+          <div class="fg"><label>Como definir o alvo?</label>
+            <div class="ttog obj-tipo-tog" style="margin-bottom:.5rem;">
+              <button id="objAlvoModoMeses" class="oe" type="button" onclick="objSetAlvoModo('meses')">📅 Meses de gastos</button>
+              <button id="objAlvoModoValor" type="button" onclick="objSetAlvoModo('valor')">💰 Valor fixo</button>
             </div>
-            <div class="fg"><label>Valor alvo próprio (opcional)</label><input type="number" id="objAlvoRes" placeholder="vazio = usa a sugestão" step="0.01" min="0" oninput="objPreview()"></div>
+          </div>
+          <div class="obj-grid">
+            <div class="fg" id="objMesesResWrap"><label>Cobrir quantos meses de gastos?</label>
+              <input type="number" id="objMesesRes" value="6" min="1" max="36" step="1" placeholder="Ex: 6" oninput="objPreview()">
+              <div style="display:flex;gap:.35rem;flex-wrap:wrap;margin-top:.4rem;">
+                <button type="button" class="obj-mes-chip" onclick="objMesesSet(3)" style="border:1px solid var(--div);background:var(--surf2);color:var(--txt);border-radius:999px;padding:.2rem .65rem;font-size:.75rem;cursor:pointer;">3</button>
+                <button type="button" class="obj-mes-chip" onclick="objMesesSet(6)" style="border:1px solid var(--div);background:var(--surf2);color:var(--txt);border-radius:999px;padding:.2rem .65rem;font-size:.75rem;cursor:pointer;">6</button>
+                <button type="button" class="obj-mes-chip" onclick="objMesesSet(12)" style="border:1px solid var(--div);background:var(--surf2);color:var(--txt);border-radius:999px;padding:.2rem .65rem;font-size:.75rem;cursor:pointer;">12</button>
+                <button type="button" class="obj-mes-chip" onclick="objMesesSet(24)" style="border:1px solid var(--div);background:var(--surf2);color:var(--txt);border-radius:999px;padding:.2rem .65rem;font-size:.75rem;cursor:pointer;">24</button>
+              </div>
+            </div>
+            <div class="fg" id="objAlvoResWrap" style="display:none;"><label>Valor alvo (R$)</label><input type="number" id="objAlvoRes" placeholder="Ex: 5000" step="0.01" min="0" oninput="objPreview()"></div>
           </div>
         </div>
 
@@ -2836,6 +2846,7 @@ function initFirestore(){
       if(d.base){ORC_BASE=d.base;localStorage.setItem('orc_base',ORC_BASE);}
       if(typeof d.manual==='number'){ORC_MANUAL=d.manual;localStorage.setItem('orc_manual',ORC_MANUAL);}
       if(d.custom){localStorage.setItem('orc_custom_v1',JSON.stringify(d.custom));}
+      if(Array.isArray(d.excDist)){ORC_EXC_DIST=d.excDist;try{localStorage.setItem('orc_exc_dist',JSON.stringify(ORC_EXC_DIST));}catch(e){}}
       var host=document.getElementById('orcPresetWrap');
       var editingLocally=host&&host.getAttribute('data-editing')==='true';
       if(!editingLocally&&typeof renderOrcControls==='function') renderOrcControls();
@@ -2866,7 +2877,7 @@ function saveOrcPerfilFS(){
   setSyncStatus("syncing");
   var custom=JSON.parse(localStorage.getItem('orc_custom_v1')||'null')||{essenciais:60,lazer:20,reserva:15,diaadia:5};
   db.collection("users").doc(currentUser.uid).collection("config").doc("orcamento")
-    .set({mode:ORC_MODE,base:ORC_BASE,manual:ORC_MANUAL,custom:custom},{merge:true})
+    .set({mode:ORC_MODE,base:ORC_BASE,manual:ORC_MANUAL,custom:custom,excDist:ORC_EXC_DIST},{merge:true})
     .then(function(){setSyncStatus("ok");})
     .catch(function(e){setSyncStatus("error");console.error("Falha ao salvar perfil de orçamento no Firestore (verifique as regras de segurança para users/{uid}/config):",e);});
 }
@@ -3335,11 +3346,7 @@ function changeMonth(d) {
   if (cM < 0) { cM = 11; cY--; }
   if (cM > 11) { cM = 0; cY++; }
 
-  // Zera o valor manual ao trocar mês (só se estiver usando receita)
-  if(ORC_BASE === 'receita'){
-    ORC_MANUAL = 0;
-    localStorage.removeItem('orc_manual');
-  }
+  // (o valor manual do orçamento é a renda padrão fixa — não é mais zerado ao trocar de mês)
 
   render();
   renderOrc();
@@ -4054,6 +4061,7 @@ function csRefresh(sel){
 }
 function csEnhance(sel){
   if(sel._cs||sel.multiple||sel.hasAttribute('data-native'))return;
+  if(!sel.parentNode)return; // select já removido (tela redesenhada antes do observer rodar)
   sel._cs=true;
   var btn=document.createElement('button');
   btn.type='button'; btn.className='cs-btn';
@@ -6070,6 +6078,18 @@ function objSetTipo(t){
   document.getElementById('objMetaWrap').style.display=t==='meta'?'':'none';
   objPreview();
 }
+// Reserva: alvo por "meses de gastos" (média × meses) ou "valor fixo" (alvoProprio)
+var _objAlvoModo='meses';
+function objSetAlvoModo(m){
+  _objAlvoModo=m==='valor'?'valor':'meses';
+  document.getElementById('objAlvoModoMeses').className=_objAlvoModo==='meses'?'oe':'';
+  document.getElementById('objAlvoModoValor').className=_objAlvoModo==='valor'?'oe':'';
+  document.getElementById('objMesesResWrap').style.display=_objAlvoModo==='meses'?'':'none';
+  document.getElementById('objAlvoResWrap').style.display=_objAlvoModo==='valor'?'':'none';
+  if(_objAlvoModo==='valor') setTimeout(function(){var i=document.getElementById('objAlvoRes');if(i&&i.offsetParent)i.focus();},50);
+  objPreview();
+}
+function objMesesSet(n){ document.getElementById('objMesesRes').value=n; objPreview(); }
 function objToggleOpts(){
   document.getElementById('objRendWrap').style.display=document.getElementById('objRendAtivo').checked?'':'none';
   document.getElementById('objLembWrap').style.display=document.getElementById('objLembAtivo').checked?'':'none';
@@ -6090,6 +6110,7 @@ function objAbrirForm(id){
   document.getElementById('objLembAtivo').checked=!!(o&&o.lembrete&&o.lembrete.ativo);
   document.getElementById('objLembDia').value=o&&o.lembrete&&o.lembrete.dia?o.lembrete.dia:10;
   objSetTipo(o?o.tipo:'reserva');
+  objSetAlvoModo(o&&o.alvoProprio>0?'valor':'meses');
   objToggleOpts();
   document.getElementById('objForm').style.display='block';
   document.getElementById('objForm').scrollIntoView({behavior:'smooth',block:'nearest'});
@@ -6112,8 +6133,14 @@ function objPreview(){
   } else {
     var media=objMediaGastos(), n=parseInt(document.getElementById('objMesesRes').value)||6;
     var proprio=parseFloat(document.getElementById('objAlvoRes').value)||0;
-    if(media>0) txt='🛡️ Sua média de despesas dos últimos 6 meses é <strong>'+fmt(media)+'/mês</strong>. Reserva sugerida para '+n+' meses: <strong>'+fmt(media*n)+'</strong>'+(proprio>0?' — você definiu '+fmt(proprio)+'.':'.');
-    else txt='🛡️ Ainda não há despesas suficientes para sugerir um valor — defina um valor alvo próprio se quiser.';
+    if(_objAlvoModo==='valor'){
+      txt=proprio>0
+        ?'🛡️ Alvo fixo: <strong>'+fmt(proprio)+'</strong>'+(media>0?' — cobre cerca de <strong>'+(proprio/media).toFixed(1).replace('.',',')+' meses</strong> da sua média de despesas ('+fmt(media)+'/mês).':'.')
+        :'💰 Digite o valor que você quer juntar.';
+    }
+    else if(media>0) txt='🛡️ Sua média de despesas dos últimos 6 meses é <strong>'+fmt(media)+'/mês</strong>. Reserva para '+n+' '+(n>1?'meses':'mês')+': <strong>'+fmt(media*n)+'</strong>.'
+      +'<br><span style="opacity:.8">Referência: 3–6 meses com carteira assinada · 6–12 meses autônomo ou renda variável.</span>';
+    else txt='🛡️ Ainda não há despesas suficientes para sugerir um valor — use "Valor fixo".';
   }
   box.innerHTML=txt; box.style.display=txt?'block':'none';
 }
@@ -6126,6 +6153,9 @@ function objSalvar(){
   if(emUso){alert('Essa conta já está vinculada a "'+emUso.nome+'". Use uma conta separada para cada reserva/meta.');return;}
   if(_objTipo==='meta'&&(!(parseFloat(document.getElementById('objAlvoMeta').value)>0)||!document.getElementById('objPrazo').value)){
     alert('Informe o valor da meta e até quando.');return;
+  }
+  if(_objTipo==='reserva'&&_objAlvoModo==='valor'&&!(parseFloat(document.getElementById('objAlvoRes').value)>0)){
+    alert('Informe o valor alvo da reserva (ou escolha "Meses de gastos").');return;
   }
   var o=_objEditId?metas.find(function(x){return x.id===_objEditId;}):null;
   var hoje=_hojeLocal();
@@ -6141,8 +6171,8 @@ function objSalvar(){
     o.prazo=document.getElementById('objPrazo').value;
     delete o.alvoProprio; delete o.mesesRes; delete o.aporteMensal;
   } else {
-    o.mesesRes=parseInt(document.getElementById('objMesesRes').value)||6;
-    o.alvoProprio=parseFloat(document.getElementById('objAlvoRes').value)||0;
+    o.mesesRes=Math.min(36,Math.max(1,parseInt(document.getElementById('objMesesRes').value)||6));
+    o.alvoProprio=_objAlvoModo==='valor'?(parseFloat(document.getElementById('objAlvoRes').value)||0):0;
     delete o.aporteMensal;
     delete o.alvo; delete o.prazo;
   }
@@ -7761,6 +7791,261 @@ var ORC_MODE = localStorage.getItem('orc_mode') || 'equilibrado';
 var ORC_BASE = localStorage.getItem('orc_base') || 'receita';
 var ORC_MANUAL = parseFloat(localStorage.getItem('orc_manual')) || 0;
 
+// ══════════════════════════════════════════════════════════════════
+// EXCEDENTE DO MÊS
+// Com base manual (renda padrão), o que entrar ACIMA dela é excedente: não entra nos limites.
+// Você distribui manualmente: para categorias (libera limite só naquele mês, opcionalmente
+// movendo o dinheiro para outra conta/envelope) ou para reservas/metas (aporte).
+// Cada distribuição: {id, ym, tipo:'cat'|'obj', alvo (categoria ou id da meta), nome, v,
+//                     de, para, gid (grupoTransfId da transferência criada, ou null), dt}
+// Salvo em users/{uid}/config/orcamento.excDist (+ cache em localStorage).
+// ══════════════════════════════════════════════════════════════════
+var ORC_EXC_DIST = (function(){ try{ return JSON.parse(localStorage.getItem('orc_exc_dist')||'[]')||[]; }catch(e){ return []; } })();
+var EXC_CATS = ['Essenciais','Lazer','Dia a dia'];
+var _excUltimo = null; // última distribuição registrada (para mostrar o lembrete do banco)
+function _excYm(){ return cY+'-'+('0'+(cM+1)).slice(-2); }
+function _r2(v){ return Math.round(v*100)/100; }
+function excDistMes(ym){ return (ORC_EXC_DIST||[]).filter(function(d){ return d.ym===ym; }); }
+function excExtraCat(cat, ym){
+  return excDistMes(ym).filter(function(d){ return d.tipo==='cat' && d.alvo===cat; })
+    .reduce(function(s,d){ return s+d.v; },0);
+}
+function excTotalDistMes(ym){ return excDistMes(ym).reduce(function(s,d){ return s+d.v; },0); }
+function _excSalvar(){
+  try{ localStorage.setItem('orc_exc_dist', JSON.stringify(ORC_EXC_DIST)); }catch(e){}
+  if(typeof saveOrcPerfilFS==='function') saveOrcPerfilFS();
+}
+
+// Faixa no card "Orçamento do Mês" (só aparece quando há excedente)
+function renderExcBanner(grid){
+  var el=document.getElementById('orcExcBanner');
+  if(!el){
+    el=document.createElement('div');
+    el.id='orcExcBanner';
+    grid.parentNode.insertBefore(el, grid);
+  }
+  var exc=getExcedenteMes();
+  if(!(exc>0.004)){ el.style.display='none'; el.innerHTML=''; return; }
+  var dist=excTotalDistMes(_excYm()), falta=Math.max(0,exc-dist);
+  el.style.display='';
+  el.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap;margin:0 0 .75rem;padding:.75rem .9rem;border-radius:10px;background:rgba(167,139,250,.12);border:1px solid rgba(167,139,250,.35);">'
+    +'<div style="min-width:0;">'
+    +  '<div style="font-weight:700;font-size:.9rem;color:var(--txt);">💰 Excedente do mês: '+fmt(exc)+'</div>'
+    +  '<div style="font-size:.75rem;color:var(--muted);margin-top:2px;">'
+    +    (dist>0.004?'Distribuído '+fmt(dist)+' · ':'')
+    +    (falta>0.004?'Falta distribuir <strong style="color:var(--txt)">'+fmt(falta)+'</strong>':'<strong style="color:var(--green)">Tudo distribuído ✓</strong>')
+    +  '</div>'
+    +'</div>'
+    +'<button type="button" onclick="excAbrir()" style="background:#8b5cf6;color:#fff;border:none;border-radius:8px;padding:.5rem .9rem;font-weight:600;font-size:.8rem;cursor:pointer;white-space:nowrap;">'+(falta>0.004?'Distribuir →':'Ver detalhes')+'</button>'
+    +'</div>';
+}
+
+// ── Tela "Distribuir excedente" (bottom sheet criado sob demanda) ──
+function excAbrir(){
+  var ov=document.getElementById('bsExcOverlay');
+  if(!ov){
+    ov=document.createElement('div');
+    ov.id='bsExcOverlay';
+    ov.className='bs-overlay';
+    ov.style.display='none';
+    ov.addEventListener('click',function(e){ if(e.target===ov) excFechar(); });
+    ov.innerHTML='<div class="bs-sheet" style="max-height:90vh;overflow-y:auto;" onclick="event.stopPropagation()"><div class="bs-handle"></div><div id="bsExcBody"></div></div>';
+    document.body.appendChild(ov);
+  }
+  _excUltimo=null;
+  excRenderSheet();
+  ov.style.display='flex';
+}
+function excFechar(){ var ov=document.getElementById('bsExcOverlay'); if(ov) ov.style.display='none'; _excUltimo=null; }
+
+function _excOptsContas(sel, primeira){
+  return (primeira||'')+contas.map(function(c){
+    return '<option value="'+_oe(c.id)+'"'+(String(c.id)===String(sel)?' selected':'')+'>'+_oe(c.nome)+' ('+fmt(saldoConta(c.id))+')</option>';
+  }).join('');
+}
+function excRenderSheet(){
+  var body=document.getElementById('bsExcBody');
+  if(!body) return;
+  var ym=_excYm();
+  var exc=getExcedenteMes();
+  var dist=excTotalDistMes(ym);
+  var falta=_r2(Math.max(0,exc-dist));
+  var inp='width:6.5rem;padding:.4rem .5rem;border-radius:8px;border:1px solid var(--div);background:var(--surf2);color:var(--txt);font-size:.85rem;text-align:right;';
+  var sel='flex:1;min-width:8rem;padding:.4rem .5rem;border-radius:8px;border:1px solid var(--div);background:var(--surf2);color:var(--txt);font-size:.78rem;';
+  var secTit='font-size:.68rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:.9rem 0 .4rem;';
+  var row='display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;padding:.45rem 0;border-bottom:1px solid var(--div);';
+  var h='';
+
+  h+='<div class="bs-title">💰 Excedente de '+MF[cM]+' '+cY+'</div>';
+  h+='<div class="bs-sub">Entrou '+fmt(getReceitaRecebidaMes())+' · Renda padrão '+fmt(ORC_MANUAL||0)+' · <strong>Excedente '+fmt(exc)+'</strong></div>';
+
+  if(_excUltimo){
+    h+='<div style="margin:.5rem 0;padding:.65rem .8rem;border-radius:10px;background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.35);font-size:.8rem;line-height:1.55;">'
+      +'<strong style="color:var(--green)">✓ Distribuição registrada no app.</strong><br>'
+      +(_excUltimo.length?'⚠️ Agora faça as transferências <strong>reais</strong> no app do banco:<br>'+_excUltimo.map(function(t){return '• '+fmt(t.v)+' — '+_oe(t.de)+' → '+_oe(t.para);}).join('<br>'):'Nenhuma transferência necessária (o dinheiro ficou na mesma conta).')
+      +'</div>';
+  }
+
+  if(falta>0.004){
+    var deSalvo=localStorage.getItem('orc_exc_de')||'';
+    h+='<div style="'+secTit+'">Tirar o dinheiro de</div>';
+    h+='<select id="excDe" style="'+sel+'width:100%;" onchange="excAtualizarFalta()">'+_excOptsContas(deSalvo)+'</select>';
+
+    h+='<div style="'+secTit+'">Categorias do orçamento <span style="text-transform:none;font-weight:500;">— aumenta o limite só neste mês</span></div>';
+    EXC_CATS.forEach(function(cat){
+      var paraSalvo=localStorage.getItem('orc_exc_para_'+cat)||'';
+      h+='<div style="'+row+'">'
+        +'<span style="flex:1 1 7rem;font-size:.85rem;color:var(--txt);">'+(ORC_EMOJI[cat]||'')+' '+cat+'</span>'
+        +'<input type="number" min="0" step="0.01" placeholder="0,00" class="exc-v" data-tipo="cat" data-alvo="'+_oe(cat)+'" style="'+inp+'" oninput="excAtualizarFalta()">'
+        +'<select class="exc-para" data-alvo="'+_oe(cat)+'" style="'+sel+'">'+_excOptsContas(paraSalvo,'<option value="">Mesma conta (só libera no orçamento)</option>')+'</select>'
+        +'</div>';
+    });
+
+    h+='<div style="'+secTit+'">Reservas e metas</div>';
+    if(!metas.length){
+      h+='<div style="font-size:.78rem;color:var(--muted);">Nenhuma reserva ou meta cadastrada.</div>';
+    }
+    metas.forEach(function(o){
+      var faltaMeta=Math.max(0,objAlvo(o)-objSaldo(o));
+      h+='<div style="'+row+'">'
+        +'<span style="flex:1 1 9rem;min-width:0;font-size:.85rem;color:var(--txt);">'+(o.tipo==='reserva'?'🛡️ ':'🎯 ')+_oe(o.nome)
+        +'<br><small style="color:var(--muted);">'+_oe(_nomeConta(o.conta))+(faltaMeta>0.004?' · faltam '+fmt(faltaMeta):' · ✓ alvo atingido')+'</small></span>'
+        +'<input type="number" min="0" step="0.01" placeholder="0,00" class="exc-v" data-tipo="obj" data-alvo="'+_oe(o.id)+'" style="'+inp+'" oninput="excAtualizarFalta()">'
+        +'</div>';
+    });
+
+    h+='<div id="excFaltaBox" style="margin-top:.8rem;padding:.6rem .8rem;border-radius:10px;background:var(--surf2);font-size:.85rem;display:flex;justify-content:space-between;"></div>';
+    h+='<div style="margin-top:.5rem;font-size:.74rem;color:var(--muted);line-height:1.45;">⚠️ O app só <strong>registra</strong>. A transferência de verdade você faz no app do banco.</div>';
+    h+='<span id="excErro" style="display:none;font-size:.78rem;color:var(--red);margin-top:.5rem;"></span>';
+    h+='<div class="bs-actions" style="margin-top:.75rem;">'
+      +'<button class="bs-btn confirm" style="background:linear-gradient(135deg,#8b5cf6,#7c3aed);color:#fff;" onclick="excRegistrar()">✓ Registrar distribuição</button>'
+      +'<button class="bs-btn cancel" onclick="excFechar()">Fechar</button>'
+      +'</div>';
+  } else {
+    h+='<div style="margin:.75rem 0;font-size:.85rem;color:var(--green);font-weight:600;">✓ Todo o excedente deste mês já foi distribuído.</div>';
+    h+='<div class="bs-actions"><button class="bs-btn cancel" onclick="excFechar()">Fechar</button></div>';
+  }
+
+  var feitos=excDistMes(ym);
+  if(feitos.length){
+    h+='<div style="'+secTit+'">Já distribuído neste mês</div>';
+    feitos.forEach(function(d){
+      var destino=d.tipo==='cat'?((ORC_EMOJI[d.alvo]||'')+' '+d.alvo+' (limite)'):((d.nome||'Meta'));
+      var mov=d.gid?(' · '+_oe(_nomeConta(d.de))+' → '+_oe(_nomeConta(d.para))):' · mesma conta';
+      h+='<div style="'+row+'font-size:.8rem;">'
+        +'<span style="flex:1;min-width:0;color:var(--txt);">'+_oe(destino)+' <strong>'+fmt(d.v)+'</strong><br><small style="color:var(--muted);">'+fmtDt(d.dt)+mov+'</small></span>'
+        +'<button type="button" onclick="excDesfazer(\''+_oe(d.id)+'\')" style="background:none;border:1px solid var(--div);color:var(--muted);border-radius:7px;padding:.3rem .6rem;font-size:.72rem;cursor:pointer;">Desfazer</button>'
+        +'</div>';
+    });
+  }
+
+  body.innerHTML=h;
+  excAtualizarFalta();
+}
+function _excSomaDigitada(){
+  var t=0;
+  document.querySelectorAll('#bsExcBody .exc-v').forEach(function(i){ t+=parseFloat(i.value)||0; });
+  return _r2(t);
+}
+function excAtualizarFalta(){
+  var box=document.getElementById('excFaltaBox');
+  if(!box) return;
+  var falta=_r2(Math.max(0,getExcedenteMes()-excTotalDistMes(_excYm())));
+  var resto=_r2(falta-_excSomaDigitada());
+  var cor=resto<-0.004?'var(--red)':resto<0.005?'var(--green)':'var(--txt)';
+  box.innerHTML='<span>Falta distribuir</span><strong style="color:'+cor+'">'+(resto<-0.004?'−'+fmt(-resto)+' (passou)':fmt(resto))+'</strong>';
+}
+function excRegistrar(){
+  var erro=document.getElementById('excErro');
+  var falhar=function(msg){ erro.textContent=msg; erro.style.display='block'; };
+  var ym=_excYm();
+  var falta=_r2(Math.max(0,getExcedenteMes()-excTotalDistMes(ym)));
+  var de=(document.getElementById('excDe')||{}).value||'';
+  var itens=[];
+  document.querySelectorAll('#bsExcBody .exc-v').forEach(function(i){
+    var v=_r2(parseFloat(i.value)||0);
+    if(!(v>0)) return;
+    var tipo=i.getAttribute('data-tipo'), alvo=i.getAttribute('data-alvo');
+    var it={tipo:tipo, alvo:alvo, v:v};
+    if(tipo==='cat'){
+      var s=document.querySelector('#bsExcBody .exc-para[data-alvo="'+alvo+'"]');
+      it.para=s?s.value:'';
+      it.nome=alvo;
+    } else {
+      var o=metas.find(function(x){ return String(x.id)===String(alvo); });
+      if(!o) return;
+      it.meta=o; it.para=o.conta; it.nome=o.nome;
+    }
+    itens.push(it);
+  });
+  if(!itens.length) return falhar('Digite um valor em pelo menos um destino.');
+  var total=_r2(itens.reduce(function(s,it){ return s+it.v; },0));
+  if(total>falta+0.005) return falhar('Passou do excedente em '+fmt(total-falta)+'. Falta distribuir só '+fmt(falta)+'.');
+  var precisaConta=itens.some(function(it){ return it.para && String(it.para)!==String(de); });
+  if(precisaConta && !de) return falhar('Escolha de qual conta o dinheiro sai.');
+  for(var k=0;k<itens.length;k++){
+    var it=itens[k];
+    if(it.tipo==='obj'){
+      if(!contas.find(function(c){ return String(c.id)===String(it.para); })) return falhar('A conta vinculada a "'+it.nome+'" não existe mais. Edite a meta antes.');
+      if(String(it.para)===String(de)) return falhar('"'+it.nome+'" fica na mesma conta de origem ('+_nomeConta(de)+'). Escolha outra conta em "Tirar o dinheiro de".');
+    }
+  }
+
+  var hoje=_hojeLocal();
+  var base=Date.now();
+  var transfs=[];
+  itens.forEach(function(it, idx){
+    var id='exc_'+base+'_'+idx;
+    var gid=null;
+    if(it.tipo==='obj'){
+      gid='transf_exc_'+base+'_'+idx;
+      criarTransferencia(de, it.para, it.v, hoje, 'Excedente → '+it.nome, {objetivoId:it.meta.id, objMov:'aporte', excedente:ym, grupoTransfId:gid});
+    } else {
+      localStorage.setItem('orc_exc_para_'+it.alvo, it.para||'');
+      if(it.para && String(it.para)!==String(de)){
+        gid='transf_exc_'+base+'_'+idx;
+        criarTransferencia(de, it.para, it.v, hoje, 'Excedente → '+it.alvo, {excedente:ym, excCat:it.alvo, grupoTransfId:gid});
+      }
+    }
+    if(gid) transfs.push({v:it.v, de:_nomeConta(de), para:_nomeConta(it.para)});
+    ORC_EXC_DIST.push({id:id, ym:ym, tipo:it.tipo, alvo:String(it.alvo), nome:it.nome, v:it.v,
+      de:gid?de:null, para:gid?it.para:null, gid:gid, dt:hoje});
+  });
+  if(de) localStorage.setItem('orc_exc_de', de);
+  _excSalvar();
+  if(typeof _objRendMemo!=='undefined') _objRendMemo={};
+  _excUltimo=transfs;
+  render();
+  if(typeof renderMetas==='function') renderMetas();
+  excRenderSheet();
+}
+function excDesfazer(id){
+  var d=ORC_EXC_DIST.find(function(x){ return x.id===id; });
+  if(!d) return;
+  var msg='Desfazer '+fmt(d.v)+' para '+(d.nome||d.alvo)+'?'+(d.gid?'\n\nA transferência registrada no app também será apagada (se já fez no banco, desfaça lá também).':'');
+  if(!confirm(msg)) return;
+  if(d.gid){
+    var ids=lancamentos.filter(function(l){ return l.grupoTransfId===d.gid; }).map(function(l){ return String(l.id); });
+    ids.forEach(function(did){
+      _lixeiraAdd(did);
+      _deletedIds.add(did);
+      if(currentUser&&db){
+        db.collection('users').doc(currentUser.uid).collection('lancamentos').doc(did).delete()
+          .then(function(){ setTimeout(function(){ _deletedIds.delete(did); },5000); })
+          .catch(function(e){ _deletedIds.delete(did); console.error(e); });
+      }
+    });
+    lancamentos=lancamentos.filter(function(l){ return ids.indexOf(String(l.id))===-1; });
+  }
+  ORC_EXC_DIST=ORC_EXC_DIST.filter(function(x){ return x.id!==id; });
+  _excSalvar();
+  if(typeof _objRendMemo!=='undefined') _objRendMemo={};
+  _excUltimo=null;
+  render();
+  if(typeof renderMetas==='function') renderMetas();
+  excRenderSheet();
+}
+
 const ORC_EMOJI = {
   "Essenciais": "🏠",
   "Lazer": "🎮",
@@ -7881,7 +8166,11 @@ function renderOrcControls(){
     ` : `
       <div style="padding:0 1rem .85rem;">
         <div class="orcp-base">${ORC_BASE==='manual'
-          ? 'Base: <strong>valor manual</strong> · '+fmt(ORC_MANUAL||0)
+          ? (function(){
+              var ef=getRendaOrcamento(), man=ORC_MANUAL||0;
+              return 'Base: <strong>renda padrão</strong> · '+fmt(man)
+                + (man>0 && ef<man-0.004 ? ' · <span style="color:var(--warn)">usando '+fmt(ef)+' (mês abaixo do padrão)</span>' : '');
+            })()
           : 'Base: <strong>receita do mês</strong> · '+fmt(getRendaOrcamento())}</div>
       </div>
     `}
@@ -7907,21 +8196,28 @@ function renderOrcControls(){
 function orcCustomChange(key, type, rawVal){
   var customVals = JSON.parse(localStorage.getItem('orc_custom_v1')||'null') || {essenciais:60,lazer:20,reserva:15,diaadia:5};
   var base = getRendaOrcamento();
-  var val = parseFloat(rawVal) || 0;
+  var val = Math.max(0, parseFloat(rawVal) || 0);
+  // O total das 4 categorias nunca pode passar de 100%: esta aceita no máximo o que sobra das outras
+  var outras = ['essenciais','lazer','reserva','diaadia'].reduce(function(s,k){ return k===key ? s : s + (parseFloat(customVals[k])||0); }, 0);
+  var maxPct = Math.max(0, Math.round((100 - outras) * 100) / 100);
+  // Se o perfil salvo já passa de 100%, diminuir é sempre permitido; só não deixa aumentar
+  maxPct = Math.max(maxPct, parseFloat(customVals[key]) || 0);
+  var travou = false;
+  var pi = document.getElementById('orc_pct_' + key);
+  var vi = document.getElementById('orc_val_' + key);
   if(type === 'pct'){
+    if(val > maxPct){ val = maxPct; travou = true; if(pi) pi.value = val; }
     customVals[key] = Math.round(val * 100) / 100;
-    if(base > 0){
-      var vi = document.getElementById('orc_val_' + key);
-      if(vi) vi.value = (base * val / 100).toFixed(2);
-    }
+    if(base > 0 && vi) vi.value = (base * val / 100).toFixed(2);
   } else {
     if(base > 0){
       var pct = Math.round((val / base) * 10000) / 100;
+      if(pct > maxPct){ pct = maxPct; travou = true; if(vi) vi.value = (base * pct / 100).toFixed(2); }
       customVals[key] = pct;
-      var pi = document.getElementById('orc_pct_' + key);
       if(pi) pi.value = pct.toFixed(2);
     }
   }
+  _orcCustomAviso = travou ? ('Máximo para esta categoria: ' + String(maxPct).replace('.',',') + '% — o total não pode passar de 100%.') : '';
   localStorage.setItem('orc_custom_v1', JSON.stringify(customVals));
   renderOrcCustomTotal();
   renderOrc();
@@ -7934,9 +8230,16 @@ function renderOrcCustomTotal(){
   var el = document.getElementById('orcCustomTotal');
   if(!el) return;
   var color = total < 100 ? 'var(--warn)' : total > 100 ? 'var(--red)' : 'var(--green)';
-  el.textContent = 'Total: ' + total + '%';
-  el.style.color = color;
+  var t = String(total).replace('.',',');
+  var msg = 'Total: ' + t + '%';
+  if(total > 100) msg += ' — passou ' + String(Math.round((total-100)*100)/100).replace('.',',') + '%. Diminua alguma categoria.';
+  else if(total < 100) msg += ' — sobram ' + String(Math.round((100-total)*100)/100).replace('.',',') + '% sem destino.';
+  if(_orcCustomAviso) msg += '\n' + _orcCustomAviso;
+  el.textContent = msg;
+  el.style.whiteSpace = 'pre-line';
+  el.style.color = _orcCustomAviso ? 'var(--warn)' : color;
 }
+var _orcCustomAviso = '';
 
   function addOrcPresetSection(){
     const grid = document.getElementById('orcGrid');
@@ -7961,10 +8264,11 @@ function renderOrc(){
     var nomes=['Essenciais','Lazer','Reserva','Dia a dia'];
     var emojis={'Essenciais':'🏠','Lazer':'🎮','Reserva':'🛡️','Dia a dia':'📅'};
 
+    renderExcBanner(grid);
     var h='';
     nomes.forEach(function(nome,index){
       var info=dados[nome]||{gasto:0,limite:0};
-      info={gasto:Math.max(0,info.gasto||0),limite:info.limite||0};
+      info={gasto:Math.max(0,info.gasto||0),limite:info.limite||0,extra:info.extra||0};
       var perc=info.limite>0?(info.gasto/info.limite)*100:0;
       var resta=info.limite-info.gasto;
       var restaTxt=nome==='Reserva'
@@ -7991,6 +8295,7 @@ function renderOrc(){
       h+='<div style="margin-top:6px;font-size:.75rem;color:var(--muted);display:flex;justify-content:space-between;">';
       h+='<span>'+fmt(info.gasto)+' / '+fmt(info.limite)+'</span>';
       h+='<span>'+status+'</span></div>';
+      if(info.extra>0.004) h+='<div style="font-size:.7rem;color:var(--muted);margin-top:2px;">'+fmt(info.limite-info.extra)+' do orçamento + <strong style="color:#a78bfa">'+fmt(info.extra)+' do excedente</strong></div>';
       if(info.limite>0) h+='<div class="orc-resta">'+restaTxt+'</div>';
       h+='</div>';
     });
@@ -8084,8 +8389,39 @@ document.addEventListener('click',function(e){
 });
 window.addEventListener('resize',function(){if(_orcTipOpenFor)hideOrcInfo();});
 window.addEventListener('scroll',function(){if(_orcTipOpenFor)hideOrcInfo();},true);
+// ── Receita do mês (para base manual e excedente) ──
+// Recebida: mesma regra do card "Receitas" do dashboard (getLM), sem rendimento/ajuste de reservas.
+function getReceitaRecebidaMes(){
+  return getLM(cM,cY)
+    .filter(function(l){return l.t==='e' && !l.objetivoId && !l.ajusteSaldo && !l.rendimento;})
+    .reduce(function(s,l){return s+l.v;},0);
+}
+// Prevista: recebida + entradas da Agenda ainda não confirmadas (ex: salário que cai dia 5).
+// Mês passado: só o que entrou de fato.
+function getReceitaPrevistaMes(){
+  var rec=getReceitaRecebidaMes();
+  var ym=cY+'-'+('0'+(cM+1)).slice(-2);
+  if(ym<_hojeLocal().slice(0,7)) return rec;
+  var pend=agendaItensMes(cM,cY)
+    .filter(function(it){return it.t==='e' && !it.paid;})
+    .reduce(function(s,it){return s+(it.v||0);},0);
+  return rec+pend;
+}
+// Excedente = o que ENTROU de fato acima da renda padrão (só com base manual)
+function getExcedenteMes(){
+  if(ORC_BASE!=='manual'||!(ORC_MANUAL>0)) return 0;
+  return Math.max(0, Math.round((getReceitaRecebidaMes()-ORC_MANUAL)*100)/100);
+}
 function getRendaOrcamento(){
-  if (typeof ORC_BASE !== 'undefined' && ORC_BASE === 'manual') return ORC_MANUAL||0;
+  if (typeof ORC_BASE !== 'undefined' && ORC_BASE === 'manual'){
+    // Base efetiva = o MENOR entre a renda padrão (manual) e a receita prevista do mês.
+    // Mês fraco: o orçamento encolhe. Mês acima do padrão: trava no manual (o resto vira excedente).
+    var manual=ORC_MANUAL||0;
+    if(!manual) return 0;
+    var prevista=getReceitaPrevistaMes();
+    if(!(prevista>0)) return manual; // nada registrado ainda no mês: usa o padrão
+    return Math.min(manual, prevista);
+  }
   var hoje = new Date().toISOString().slice(0,10);
   var k = cY+'-'+('0'+(cM+1)).slice(-2);
   return lancamentos
@@ -8101,6 +8437,7 @@ function getGastosPorCategoria(){
     .forEach(l => {
       // Reservas/Metas: aporte (botão "+ Aportar") soma no pote Reserva; resgate desconta.
       if (l.objetivoId) {
+        if (l.excedente) return; // envio do excedente: soma na meta, mas não no pote Reserva do mês
         if (l.t === 'transf_s' && l.objMov === 'aporte')  res['Reserva'] = (res['Reserva'] || 0) + l.v;
         if (l.t === 'transf_s' && l.objMov === 'resgate') res['Reserva'] = (res['Reserva'] || 0) - l.v;
         return; // rendimento/ajuste de saldo não são gasto
@@ -8173,22 +8510,28 @@ function getOrcReal() {
   const renda = getRendaOrcamento();
 
   const [e, l, r, d] = getOrcPreset();
+  const ym = cY + "-" + ("0"+(cM+1)).slice(-2);
+  const ex = function(cat){ return excExtraCat(cat, ym); }; // liberado do excedente só neste mês
 
   return {
     Essenciais: {
-      limite: renda * (e / 100),
+      limite: renda * (e / 100) + ex("Essenciais"),
+      extra: ex("Essenciais"),
       gasto: gastos["Essenciais"] || 0
     },
     Lazer: {
-      limite: renda * (l / 100),
+      limite: renda * (l / 100) + ex("Lazer"),
+      extra: ex("Lazer"),
       gasto: gastos["Lazer"] || 0
     },
     Reserva: {
       limite: renda * (r / 100),
+      extra: 0,
       gasto: gastos["Reserva"] || 0
     },
     "Dia a dia": {
-      limite: renda * (d / 100),
+      limite: renda * (d / 100) + ex("Dia a dia"),
+      extra: ex("Dia a dia"),
       gasto: gastos["Dia a dia"] || 0
     }
   };
