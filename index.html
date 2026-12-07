@@ -6997,6 +6997,13 @@ function extratoDados(m,y){
   d.livre=Math.round((d.totEnt-d.totComp)*100)/100;
   d.aindaLivre=Math.round((d.livre-d.totAv-d.totGuard)*100)/100;
   d.totSaldos=Math.round(d.saldos.reduce(function(s,x){return s+x.v;},0)*100)/100;
+  // LIVRE HOJE: dinheiro nas contas menos o que ainda falta pagar da Agenda;
+  // somando o que ainda vai cair, chega no livre do fim do mês.
+  d.aPagar=Math.round(comp.filter(function(x){return !x.pago;}).reduce(function(s,x){return s+x.v;},0)*100)/100;
+  d.aReceber=Math.round(entradas.filter(function(x){return x.prev;}).reduce(function(s,x){return s+x.v;},0)*100)/100;
+  d.livreHoje=Math.round((d.totSaldos-d.aPagar)*100)/100;
+  d.livreFim=Math.round((d.livreHoje+d.aReceber)*100)/100;
+  d.difAnterior=Math.round((d.livreFim-d.aindaLivre)*100)/100; // ≠ 0 quando já havia dinheiro de meses anteriores
   return d;
 }
 
@@ -7045,7 +7052,16 @@ function extratoHtml(d){
   h+=row('(−) Gastos avulsos',_extN(d.totAv));
   h+=row('(−) Guardado',_extN(d.totGuard));
   h+='<div class="nf-sep2" style="margin:6px 0 6px 45%"></div>';
-  h+=row('AINDA LIVRE','R$ '+_extN(d.aindaLivre),'nf-big '+(d.aindaLivre<0?'nf-neg':'nf-pos'));
+  h+=row('AINDA LIVRE NO FIM DO MÊS','R$ '+_extN(d.aindaLivre),'nf-big '+(d.aindaLivre<0?'nf-neg':'nf-pos'));
+
+  h+='<div class="nf-sep"></div><div class="nf-sec">LIVRE HOJE</div>';
+  h+=row('Saldo nas contas hoje',_extN(d.totSaldos));
+  h+=row('(−) Contas que faltam pagar',_extN(d.aPagar));
+  h+=sub()+row('LIVRE HOJE','R$ '+_extN(d.livreHoje),'nf-big '+(d.livreHoje<0?'nf-neg':'nf-pos'));
+  h+=row('(+) Entradas que faltam cair',_extN(d.aReceber));
+  h+=sub()+row('LIVRE NO FIM DO MÊS','R$ '+_extN(d.livreFim),'nf-tot');
+  if(Math.abs(d.difAnterior)>=0.01)
+    h+='<div class="nf-nota">'+(d.difAnterior>0?'inclui R$ '+_extN(d.difAnterior)+' que já estava nas contas antes deste mês':'R$ '+_extN(-d.difAnterior)+' a menos que o "ainda livre": saldo negativo/ajustes de meses anteriores')+'</div>';
 
   h+='<div class="nf-sep"></div><div class="nf-sec">SALDOS DAS CONTAS EM '+_extDd(d.ate)+'</div>';
   h+=d.saldos.length?d.saldos.map(function(s){return row(e(s.nome),_extN(s.v),s.v<0?'nf-neg':'');}).join(''):vazio('Nenhuma conta cadastrada.');
@@ -7080,7 +7096,12 @@ function extratoTexto(d){
   d.transf.forEach(function(x){L.push(it(x));});
   L.push(sep2,'RESUMO');
   L.push(linha('Dinheiro livre',_extN(d.livre)),linha('(-) Gastos avulsos',_extN(d.totAv)),linha('(-) Guardado',_extN(d.totGuard)));
-  L.push(linha('AINDA LIVRE','R$ '+_extN(d.aindaLivre)),sep);
+  L.push(linha('AINDA LIVRE NO FIM DO MÊS','R$ '+_extN(d.aindaLivre)),sep);
+  L.push('LIVRE HOJE');
+  L.push(linha('Saldo nas contas hoje',_extN(d.totSaldos)),linha('(-) Contas que faltam pagar',_extN(d.aPagar)));
+  L.push(linha('LIVRE HOJE','R$ '+_extN(d.livreHoje)));
+  L.push(linha('(+) Entradas que faltam cair',_extN(d.aReceber)));
+  L.push(linha('LIVRE NO FIM DO MÊS','R$ '+_extN(d.livreFim)),sep);
   L.push('SALDOS DAS CONTAS EM '+_extDd(d.ate));
   d.saldos.forEach(function(s){L.push(linha('  '+s.nome,_extN(s.v)));});
   L.push(linha('TOTAL','R$ '+_extN(d.totSaldos)));
