@@ -245,6 +245,15 @@ input[type="number"]{-moz-appearance:textfield;appearance:textfield;}
 .pillnav .pn-it span{max-width:0;opacity:0;overflow:hidden;white-space:nowrap;transition:max-width .15s ease,opacity .15s ease,margin .15s ease;}
 .pillnav .pn-it.on{background:rgba(34,197,94,.18);color:#22c55e;padding:0 14px;box-shadow:inset 0 1px 0 rgba(255,255,255,.10),inset 0 0 0 1px rgba(34,197,94,.22);}
 .pillnav .pn-it.on span{max-width:96px;opacity:1;margin-left:6px;}
+/* Número de pendências da Agenda: bolinha no canto do ícone, visível em qualquer aba
+   (sem isso ele herdava a regra do rótulo acima e só aparecia, colado, com a aba aberta) */
+.pillnav .pn-it{position:relative;}
+/* Aba fechada: bolinha pequena no canto superior direito do ícone (ícone fica centralizado no botão) */
+.pillnav .pn-it span.agenda-badge{position:absolute;top:3px;left:50%;transform:translateX(5px);max-width:none!important;opacity:1!important;overflow:visible;margin:0!important;
+  min-width:14px!important;height:14px;padding:0 3px!important;display:flex;align-items:center;justify-content:center;line-height:1;
+  font-size:.55rem!important;pointer-events:none;}
+/* Aba aberta: número ao lado do nome, com espaço ("Agenda  3") */
+.pillnav .pn-it.on span.agenda-badge{position:static;transform:none;margin-left:7px!important;}
 .navsheet-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:200;opacity:0;transition:opacity .2s;}
 .navsheet-overlay.open{opacity:1;}
 .navsheet{position:fixed;left:0;right:0;bottom:0;background:#1a1a1a;border-radius:14px 14px 0 0;border-top:0.5px solid #333;padding:10px 14px calc(16px + env(safe-area-inset-bottom));z-index:201;transform:translateY(100%);transition:transform .2s ease-in;}
@@ -6935,7 +6944,19 @@ var EXT_CSS=
   '.nf-ind{padding-left:16px;}'+
   '.nf-neg{color:#b91c1c;}.nf-pos{color:#15803d;}'+
   '.nf-vazio{color:#888;font-style:italic;padding:2px 0;}'+
-  '.nf-nota{color:#666;font-size:11px;margin:-2px 0 4px;}';
+  '.nf-nota{color:#666;font-size:11px;margin:-2px 0 4px;}'+
+  // Linhas de destaque (AINDA LIVRE NO FIM DO MÊS etc.) quebram linha em vez de cortar com "…"
+  '.nf-big .nf-l,.nf-tot .nf-l{white-space:normal;}';
+// Impressão: na hora de imprimir, esconde o site inteiro e mostra só o extrato (#extPrint)
+var EXT_PRINT_CSS=
+  '#extPrint{display:none;}'+
+  '@media print{'+
+    'body>*:not(#extPrint){display:none!important;}'+
+    '#extPrint{display:block!important;}'+
+    'html,body{background:#fff!important;margin:0!important;padding:0!important;}'+
+    '#extPrint .nf-paper{box-shadow:none;border:1px solid #ddd;max-width:440px;margin:0 auto;}'+
+    '@page{margin:12mm;}'+
+  '}';
 
 function _extN(v){return Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});}
 function _extDd(dt){return dt?dt.slice(8,10)+'/'+dt.slice(5,7):'';}
@@ -7147,22 +7168,22 @@ function copiarExtrato(btn){
 }
 function imprimirExtrato(){
   var d=extratoDados(_extMes.m,_extMes.y);
-  var doc='<!doctype html><html lang="pt-BR"><he'+'ad><meta charset="utf-8"><title>Extrato '+MF[d.m]+' '+d.y+'<\/title><style>'+
-    'body{margin:0;padding:16px;background:#fff;}'+EXT_CSS+'.nf-paper{box-shadow:none;border:1px solid #ddd;}@page{margin:12mm}'+
-    // "<\/" em vez de "</": o Live Server injeta um script antes do primeiro fechamento de body do arquivo e quebraria esta string
-    '<\/style><\/head><body>'+extratoHtml(d)+'<\/body><\/html>';
-  // Sem pop-up (navegadores como o Brave bloqueiam): imprime a partir de um quadro invisível na própria página
-  var antigo=document.getElementById('extratoFrame'); if(antigo) antigo.remove();
-  var fr=document.createElement('iframe');
-  fr.id='extratoFrame'; fr.setAttribute('aria-hidden','true');
-  fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
-  document.body.appendChild(fr);
-  var fd=fr.contentWindow.document;
-  fd.open(); fd.write(doc); fd.close();
+  // Imprime a PRÓPRIA página mostrando só o extrato (CSS de @media print em EXT_PRINT_CSS).
+  // O jeito antigo (quadro invisível) não funciona no iPhone/Safari.
+  if(!document.getElementById('extPrintCss')){
+    var st=document.createElement('style');st.id='extPrintCss';st.textContent=EXT_PRINT_CSS;document.head.appendChild(st);
+  }
+  var area=document.getElementById('extPrint');
+  if(!area){area=document.createElement('div');area.id='extPrint';document.body.appendChild(area);}
+  area.innerHTML=extratoHtml(d);
+  var tituloAntes=document.title;
+  document.title='Extrato '+MF[d.m]+' '+d.y; // nome sugerido do PDF
+  var volta=function(){document.title=tituloAntes;window.removeEventListener('afterprint',volta);};
+  window.addEventListener('afterprint',volta);
   setTimeout(function(){
-    try{ fr.contentWindow.focus(); fr.contentWindow.print(); }
-    catch(e){ console.error(e); alert('Não foi possível abrir a impressão do extrato neste navegador.'); }
-  },350);
+    try{ window.print(); }
+    catch(e){ console.error(e); volta(); alert('Não foi possível abrir a impressão do extrato neste navegador.'); }
+  },50);
 }
 function renderTbls(){
   var ls=groupTransfPairs(getLMFull(cM,cY)).sort(function(a,b){return b.dt.localeCompare(a.dt);});
